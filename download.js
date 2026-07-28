@@ -1,11 +1,4 @@
-/**
- * ============================================================================
- * Payment Advice Module (Bulk NEFT/RTGS + Salary File Generation)
- * ----------------------------------------------------------------------------
- * Trigger: Bank Payment voucher, On Save.
- * Setup: Configure 'bank_payment_posting' as entry function in Focus.
- * ============================================================================
- */
+
 
 var iRequestId = 1;
 var FSessionId;
@@ -15,7 +8,7 @@ var requestsProcessed = [];
 // Bank Payment header fields
 var DocNo;
 var DocDate;
-var debitBankAccountId;  // Company's bank account master ID (source of funds)
+var debitBankAccountId;  // Company's bank account master ID
 var sNarration;
 var PaymentType;         // NEFT / RTGS / CHEQUE
 var FileSerialNumber;
@@ -55,6 +48,7 @@ function bank_payment_posting(logDetails, rowin) {
 }
 
 async function gettingHeaderDetails(response) {
+  debugger;
   console.log("payment_advice :: gettingHeaderDetails :: response", response);
 
   try {
@@ -127,7 +121,7 @@ async function gettingBodyRows(response) {
     for (let i = 1; i <= validRows; i++) {
       Focus8WAPI.getBodyFieldValue(
         "gettingBodyData",
-        ["Account", "Amount", "Reference", "TransactionRemarks"],
+        ["Account", "Amount",  "TransactionRemarks"],
         Focus8WAPI.ENUMS.MODULE_TYPE.TRANSACTION,
         false,
         i,
@@ -156,10 +150,10 @@ async function gettingBodyData(response) {
     }
 
     var rowDetails = {
-      beneficiaryAccountId: response.data[0]?.FieldValue,  // Vendor or Employee Account Master ID
+      bodyMasterId: response.data[0]?.FieldValue,  // Vendor or Employee Account Master ID
       Amount: response.data[1]?.FieldValue,
-      Reference: response.data[2]?.FieldValue,
-      TransactionRemarks: response.data[3]?.FieldValue,
+     // Reference: response.data[2]?.FieldValue,
+      TransactionRemarks: response.data[2]?.FieldValue,
     };
 
     voucherBodyRows.push(rowDetails);
@@ -186,9 +180,9 @@ async function fetchAccountMasters() {
   var uniqueAccountMasterIds = [debitBankAccountId];
 
   for (let j = 0; j < voucherBodyRows.length; j++) {
-    var beneficiaryAccountId = voucherBodyRows[j].beneficiaryAccountId;
-    if (beneficiaryAccountId && uniqueAccountMasterIds.indexOf(beneficiaryAccountId) === -1) {
-      uniqueAccountMasterIds.push(beneficiaryAccountId);
+    var bodyMasterId = voucherBodyRows[j].bodyMasterId;
+    if (bodyMasterId && uniqueAccountMasterIds.indexOf(bodyMasterId) === -1) {
+      uniqueAccountMasterIds.push(bodyMasterId);
     }
   }
 
@@ -237,9 +231,7 @@ async function fetchAccountMasters() {
   confirmAndGenerateFile();
 }
 
-/**
- * Prompt the user on save. Generates .txt format.
- */
+
 function confirmAndGenerateFile() {
   console.log("payment_advice :: confirmAndGenerateFile :: accountDetailsCache", accountDetailsCache);
 
@@ -266,7 +258,7 @@ function generateFile() {
 
     for (var i = 0; i < voucherBodyRows.length; i++) {
       var row = voucherBodyRows[i];
-      var cachedAcc = accountDetailsCache[row.beneficiaryAccountId];
+      var cachedAcc = accountDetailsCache[row.bodyMasterId];
       if (!cachedAcc) {
         continue;
       }
@@ -287,7 +279,7 @@ function generateFile() {
 
     if (vendorRows.length > 0) {
       var neftContent = buildNeftRtgsFile(vendorRows, sep);
-      downloadFile(neftContent, `NEFT_RTGS_${DocNo}.${ext}`);
+      downloadFile(neftContent, `Bulk_Fund_Transfer_${DocNo}.${ext}`);
     }
 
     if (employeeRows.length > 0) {
@@ -300,9 +292,9 @@ function generateFile() {
   }
 }
 
-/**
- * Bulk NEFT/RTGS Upload format (with beneficiary).
- */
+
+//  Bulk NEFT/RTGS Upload format (with beneficiary).
+ 
 function buildNeftRtgsFile(rows, sep) {
   var lines = [];
   var debit = accountDetailsCache[debitBankAccountId];
@@ -317,7 +309,7 @@ function buildNeftRtgsFile(rows, sep) {
 
   for (let i = 0; i < rows.length; i++) {
     var row = rows[i];
-    var beneficiary = accountDetailsCache[row.beneficiaryAccountId];
+    var beneficiary = accountDetailsCache[row.bodyMasterId];
 
     var pTypeCode = "NEFT";
     if (PaymentType === "RTGS") {
@@ -384,7 +376,7 @@ function buildSalaryFile(rows, sep) {
   // Row 3+: SOL ID of credit, credit account number, Currency, CR, Amount, Remarks
   for (let i = 0; i < rows.length; i++) {
     var row = rows[i];
-    var employee = accountDetailsCache[row.beneficiaryAccountId];
+    var employee = accountDetailsCache[row.bodyMasterId];
 
     var cleanEmpAcNo = truncate(employee.accountNumber.replace(/\s+/g, ""), 15);
     var empSol = firstFive(cleanEmpAcNo);
