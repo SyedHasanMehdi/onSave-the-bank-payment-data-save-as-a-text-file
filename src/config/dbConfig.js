@@ -19,7 +19,9 @@ async function getDbConfig(companyCode) {
   const code = companyCode || process.env.DEFAULT_COMPANY_CODE || '020';
 
   return {
-    server: db.Data_Source,
+    // DB_SERVER lets this module target the same SQL Server instance selected in SSMS.
+    // Fall back to Focus's DBConfig.xml when no override is configured.
+    server: process.env.DB_SERVER || db.Data_Source,
     database: `${db.Initial_Catalog}${code}`,
     user: db.User_Id,
     password: db.Password,
