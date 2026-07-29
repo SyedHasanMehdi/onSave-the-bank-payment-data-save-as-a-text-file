@@ -1,5 +1,4 @@
 
-
 var iRequestId = 1;
 var FSessionId;
 var validRows;
@@ -58,13 +57,13 @@ async function gettingHeaderDetails(response) {
       return;
     }
 
-    DocNo              = response.data[0]?.FieldText || response.data[0]?.FieldValue;
-    DocDate            = response.data[1]?.FieldValue;
+    DocNo = response.data[0]?.FieldText || response.data[0]?.FieldValue;
+    DocDate = response.data[1]?.FieldValue;
     debitBankAccountId = response.data[2]?.FieldValue;
-    sNarration         = response.data[3]?.FieldValue;
+    sNarration = response.data[3]?.FieldValue;
 
     // Resolve PaymentType dropdown (0 = NEFT, 1 = RTGS, 2 = Cheque)
-    var pTypeVal  = response.data[4]?.FieldValue;
+    var pTypeVal = response.data[4]?.FieldValue;
     var pTypeText = response.data[4]?.FieldText;
     PaymentType = "NEFT";
     if (pTypeVal === 1 || pTypeVal === "1" || (pTypeText && pTypeText.toString().toUpperCase() === "RTGS")) {
@@ -74,7 +73,7 @@ async function gettingHeaderDetails(response) {
     }
 
     FileSerialNumber = response.data[5]?.FieldValue;
-    sRemarks         = response.data[6]?.FieldValue;
+    sRemarks = response.data[6]?.FieldValue;
 
     if (!DocNo) {
       alert("Bank Payment document number is empty. Cannot generate payment advice file.");
@@ -82,164 +81,96 @@ async function gettingHeaderDetails(response) {
       return;
     }
 
-    if (!debitBankAccountId) {
-      alert("Cash/Bank (debit) account is not set on the voucher. Cannot generate file.");
-      Focus8WAPI.continueModule(Focus8WAPI.ENUMS.MODULE_TYPE.TRANSACTION, true);
-      return;
-    }
+    // Call executesqlquery to fetch all details at once
+    await fetchSqlData(DocNo);
 
-    Focus8WAPI.getBodyFieldValue(
-      "gettingBodyRows",
-      [""],
-      Focus8WAPI.ENUMS.MODULE_TYPE.TRANSACTION,
-      false,
-      iRequestId++
-    );
   } catch (err) {
     alert("Exception in gettingHeaderDetails: " + err.message);
     Focus8WAPI.continueModule(Focus8WAPI.ENUMS.MODULE_TYPE.TRANSACTION, true);
   }
 }
 
-async function gettingBodyRows(response) {
-  console.log("payment_advice :: gettingBodyRows :: response", response);
-
-  try {
-    if (isRequestCompleted(response?.iRequestId, requestsProcessed)) {
-      return;
-    }
-    requestsProcessed.push(response?.iRequestId);
-
-    validRows = response?.RowsInfo?.iValidRows;
-
-    if (!validRows || validRows === 0) {
-      alert("No body rows found in Bank Payment voucher. Cannot generate payment advice file.");
-      Focus8WAPI.continueModule(Focus8WAPI.ENUMS.MODULE_TYPE.TRANSACTION, true);
-      return;
-    }
-
-    for (let i = 1; i <= validRows; i++) {
-      Focus8WAPI.getBodyFieldValue(
-        "gettingBodyData",
-        ["Account", "Amount",  "TransactionRemarks"],
-        Focus8WAPI.ENUMS.MODULE_TYPE.TRANSACTION,
-        false,
-        i,
-        iRequestId++
-      );
-    }
-  } catch (err) {
-    alert("Exception in gettingBodyRows: " + err.message);
-    Focus8WAPI.continueModule(Focus8WAPI.ENUMS.MODULE_TYPE.TRANSACTION, true);
-  }
-}
-
-async function gettingBodyData(response) {
-  console.log("payment_advice :: gettingBodyData :: response", response);
-
-  try {
-    if (isRequestCompleted(response?.iRequestId, requestsProcessed)) {
-      return;
-    }
-    requestsProcessed.push(response?.iRequestId);
-
-    if (!response || !response.data) {
-      alert("gettingBodyData: No body data returned - check field IDs.");
-      Focus8WAPI.continueModule(Focus8WAPI.ENUMS.MODULE_TYPE.TRANSACTION, true);
-      return;
-    }
-
-    var rowDetails = {
-      bodyMasterId: response.data[0]?.FieldValue,  // Vendor or Employee Account Master ID
-      Amount: response.data[1]?.FieldValue,
-     // Reference: response.data[2]?.FieldValue,
-      TransactionRemarks: response.data[2]?.FieldValue,
-    };
-
-    voucherBodyRows.push(rowDetails);
-
-    if (voucherBodyRows.length !== validRows) {
-      return;
-    }
-
-    await fetchAccountMasters();
-  } catch (err) {
-    alert("Exception in gettingBodyData: " + err.message);
-    Focus8WAPI.continueModule(Focus8WAPI.ENUMS.MODULE_TYPE.TRANSACTION, true);
-  }
-}
-
 /**
- * Fetches Core__Account master details (IFSC, account number, account name, email, contact, name, accountType)
- * for the debit account and every unique beneficiary (credit account) in the body.
+ * Fetches all transaction data using the direct SQL execution endpoint
  */
-async function fetchAccountMasters() {
-  console.log("payment_advice :: fetchAccountMasters :: voucherBodyRows", voucherBodyRows);
-
-  // List of unique Account Master IDs to fetch details for (starts with company bank account ID)
-  var uniqueAccountMasterIds = [debitBankAccountId];
-
-  for (let j = 0; j < voucherBodyRows.length; j++) {
-    var bodyMasterId = voucherBodyRows[j].bodyMasterId;
-    if (bodyMasterId && uniqueAccountMasterIds.indexOf(bodyMasterId) === -1) {
-      uniqueAccountMasterIds.push(bodyMasterId);
-    }
-  }
+async function fetchSqlData(docNo) {
+  console.log("payment_advice :: fetchSqlData :: docNo", docNo);
 
   try {
-    for (let k = 0; k < uniqueAccountMasterIds.length; k++) {
-      var accountMasterId = uniqueAccountMasterIds[k];
+    var query = `select hr.iDate,
+details.sEMail as debitEmail,
+details.sBankAccountName as debitBankAccountName,
+details.sBankAccountNumber as debitBankAccountNumber,
+details.sIFSCCode as debitIFSCCode,
+acc1.sName as debitName,
+extra.sNarration,
+extra.FileSerialNumber,
+extra.sRemarks,
+details1.sEMail as creditEmail,
+details1.sBankAccountName as creditBankAccountName,
+details1.sBankAccountNumber as creditBankAccountNumber,
+details1.sIFSCCode as creditIFSCCode,
+acc.sName as creditName,
+acc.iAccountType as creditAccountType,
+dr.mAmount1,
+extradr.TransactionRemarks 
+from tCore_Header_0 Hr
+join tCore_Data_0 dr on dr.iHeaderId=hr.iHeaderId
+join tCore_HeaderData4865_0 extra on dr.iHeaderId=extra.iHeaderId
+join tCore_Data4865_0 extradr on extradr.iBodyId=dr.iBodyId
+join mCore_Account acc on acc.iMasterId=dr.iCode
+join mCore_Account acc1 on acc1.iMasterId=dr.iBookNo
+join muCore_Account_Details details on details.iMasterId=dr.iBookNo
+join muCore_Account_Details details1 on details1.iMasterId=dr.iCode
+where iVoucherType=4865 and sVoucherNo='${docNo}'`;
 
-      if (accountDetailsCache[accountMasterId]) {
-        continue; // Skip if already fetched/cached
-      }
+    console.log("payment_advice :: fetchSqlData :: query", query);
 
-      var masterUrl = `/focus8API/Screen/Masters/Core__Account/${accountMasterId}`;
-      var masterResponse = await fetch(masterUrl, {
-        method: "GET",
-        headers: {
-          "Content-Type": "application/json",
-          fSessionId: FSessionId,
-        },
-      });
-      var masterJson = await masterResponse.json();
+    var sqlUrl = `/focus8API/utility/executesqlquery`;
+    var sqlResponse = await fetch(sqlUrl, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        fSessionId: FSessionId,
+      },
+      body: JSON.stringify({
+        data: [
+          { Query: query }
+        ]
+      }),
+    });
 
-      if (masterJson.result == -1 || !masterJson.data || !masterJson.data[0]) {
-        alert("Failed to fetch account master details for account ID " + accountMasterId);
-        Focus8WAPI.continueModule(Focus8WAPI.ENUMS.MODULE_TYPE.TRANSACTION, true);
-        return;
-      }
+    var sqlJson = await sqlResponse.json();
+    console.log("payment_advice :: fetchSqlData :: sqlJson", sqlJson);
 
-      var masterData = masterJson.data[0];
-
-      accountDetailsCache[accountMasterId] = {
-        ifsc:          masterData.sIFSCCode || "",
-        accountNumber: masterData.sBankAccountNumber || "",
-        accountName:   masterData.sBankAccountName || "",
-        email:         masterData.sEMail || "",
-        contact:       masterData.Contact || "",
-        accountType:   masterData.iAccountType,
-        name:          masterData.sName || ""
-      };
+    var actualRows = [];
+    if (sqlJson.data && sqlJson.data[0] && Array.isArray(sqlJson.data[0].Table)) {
+      actualRows = sqlJson.data[0].Table;
+    } else if (Array.isArray(sqlJson.data)) {
+      actualRows = sqlJson.data;
     }
-  } catch (err) {
-    alert("Exception while fetching account master details: " + err.message);
-    Focus8WAPI.continueModule(Focus8WAPI.ENUMS.MODULE_TYPE.TRANSACTION, true);
-    return;
-  }
 
-  confirmAndGenerateFile();
+    if (sqlJson.result === -1 || actualRows.length === 0) {
+      alert("Failed to fetch transaction data or no matching records found for voucher number: " + docNo);
+      Focus8WAPI.continueModule(Focus8WAPI.ENUMS.MODULE_TYPE.TRANSACTION, true);
+      return;
+    }
+
+    confirmAndGenerateFile(actualRows);
+  } catch (err) {
+    alert("Exception in fetchSqlData: " + err.message);
+    Focus8WAPI.continueModule(Focus8WAPI.ENUMS.MODULE_TYPE.TRANSACTION, true);
+  }
 }
 
-
-function confirmAndGenerateFile() {
-  console.log("payment_advice :: confirmAndGenerateFile :: accountDetailsCache", accountDetailsCache);
+function confirmAndGenerateFile(data) {
+  console.log("payment_advice :: confirmAndGenerateFile :: data", data);
 
   try {
     var wantsFile = confirm("Do you want to generate .txt file?");
 
     if (wantsFile === true) {
-      generateFile();
+      generateFile(data);
     }
   } catch (err) {
     alert("Exception in confirmAndGenerateFile: " + err.message);
@@ -248,7 +179,7 @@ function confirmAndGenerateFile() {
   Focus8WAPI.continueModule(Focus8WAPI.ENUMS.MODULE_TYPE.TRANSACTION, true);
 }
 
-function generateFile() {
+function generateFile(data) {
   try {
     var sep = "|";
     var ext = "txt";
@@ -256,13 +187,9 @@ function generateFile() {
     var vendorRows = [];
     var employeeRows = [];
 
-    for (var i = 0; i < voucherBodyRows.length; i++) {
-      var row = voucherBodyRows[i];
-      var cachedAcc = accountDetailsCache[row.bodyMasterId];
-      if (!cachedAcc) {
-        continue;
-      }
-      var category = resolveAccountCategory(cachedAcc);
+    for (var i = 0; i < data.length; i++) {
+      var row = data[i];
+      var category = resolveAccountCategory(row);
       if (category === "Employee") {
         employeeRows.push(row);
       } else {
@@ -292,15 +219,19 @@ function generateFile() {
   }
 }
 
-
-//  Bulk NEFT/RTGS Upload format (with beneficiary).
- 
+// Bulk NEFT/RTGS Upload format (with beneficiary).
 function buildNeftRtgsFile(rows, sep) {
   var lines = [];
-  var debit = accountDetailsCache[debitBankAccountId];
+  var debit = {
+    ifsc: rows[0].debitIFSCCode || "",
+    accountNumber: rows[0].debitBankAccountNumber || "",
+    accountName: rows[0].debitBankAccountName || "",
+    name: rows[0].debitName || ""
+  };
+
   console.log("payment_advice :: buildNeftRtgsFile :: debit account details:", debit);
-  var fileSerial = truncate(FileSerialNumber || "", 6);
-  var headerRemarks = truncate(sRemarks || sNarration || "", 500);
+  var fileSerial = truncate(rows[0].FileSerialNumber || FileSerialNumber || "", 6);
+  var headerRemarks = truncate(rows[0].sRemarks || rows[0].sNarration || sRemarks || sNarration || "", 500);
 
   // Row 1: FILEHDR, CorporateID, FileSerialNumber, EncryptionRequired, Remarks
   lines.push(
@@ -309,7 +240,13 @@ function buildNeftRtgsFile(rows, sep) {
 
   for (let i = 0; i < rows.length; i++) {
     var row = rows[i];
-    var beneficiary = accountDetailsCache[row.bodyMasterId];
+    var beneficiary = {
+      ifsc: row.creditIFSCCode || "",
+      accountNumber: row.creditBankAccountNumber || "",
+      accountName: row.creditBankAccountName || "",
+      name: row.creditName || "",
+      email: row.creditEmail || ""
+    };
 
     var pTypeCode = "NEFT";
     if (PaymentType === "RTGS") {
@@ -320,9 +257,9 @@ function buildNeftRtgsFile(rows, sep) {
     var cleanDebitAcNo = truncate(debit.accountNumber.replace(/\s+/g, ""), 15);
     var cleanBeneIFSC = truncate(beneficiary.ifsc.replace(/\s+/g, ""), 11);
     var cleanBeneAcNo = truncate(beneficiary.accountNumber.replace(/\s+/g, ""), 24);
-    var beneName = truncate(beneficiary.contact || beneficiary.accountName || beneficiary.name || "", 40);
+    var beneName = truncate(beneficiary.accountName || beneficiary.name || "", 40);
     var beneEmail = truncate(beneficiary.email || "", 80);
-    var rowRemarks = truncate(sRemarks || sNarration || "", 20);
+    var rowRemarks = truncate(rows[0].sRemarks || rows[0].sNarration || sRemarks || sNarration || "", 20);
 
     lines.push(
       [
@@ -332,7 +269,7 @@ function buildNeftRtgsFile(rows, sep) {
         cleanBeneIFSC,
         cleanBeneAcNo,
         "INR",
-        parseFloat(row.Amount || 0).toFixed(2),
+        Math.abs(parseFloat(row.mAmount1 || 0)).toFixed(2),
         truncate(row.TransactionRemarks || "", 140),
         beneName,
         beneEmail,
@@ -349,17 +286,23 @@ function buildNeftRtgsFile(rows, sep) {
  */
 function buildSalaryFile(rows, sep) {
   var lines = [];
-  var debit = accountDetailsCache[debitBankAccountId];
+  var debit = {
+    ifsc: rows[0].debitIFSCCode || "",
+    accountNumber: rows[0].debitBankAccountNumber || "",
+    accountName: rows[0].debitBankAccountName || "",
+    name: rows[0].debitName || ""
+  };
+
   console.log("payment_advice :: buildSalaryFile :: debit account details:", debit);
-  var fileSerial = truncate(FileSerialNumber || "", 6);
+  var fileSerial = truncate(rows[0].FileSerialNumber || FileSerialNumber || "", 6);
 
   // Row 1: FILEHDR, CorporateID, FileSerialNumber
   lines.push(["FILEHDR", "Powersol", fileSerial].join(sep));
 
   var cleanDebitAcNo = truncate(debit.accountNumber.replace(/\s+/g, ""), 15);
   var debitSol = firstFive(cleanDebitAcNo);
-  var netAmount = rows.reduce((sum, r) => sum + parseFloat(r.Amount || 0), 0);
-  var debitRemarks = truncate(sRemarks || sNarration || "", 13);
+  var netAmount = rows.reduce((sum, r) => sum + Math.abs(parseFloat(r.mAmount1 || 0)), 0);
+  var debitRemarks = truncate(rows[0].sRemarks || rows[0].sNarration || sRemarks || sNarration || "", 13);
 
   // Row 2: SOL ID of debit, Debit account number, Currency, DR, Net Amount, Remarks
   lines.push(
@@ -376,9 +319,14 @@ function buildSalaryFile(rows, sep) {
   // Row 3+: SOL ID of credit, credit account number, Currency, CR, Amount, Remarks
   for (let i = 0; i < rows.length; i++) {
     var row = rows[i];
-    var employee = accountDetailsCache[row.bodyMasterId];
+    var beneficiary = {
+      ifsc: row.creditIFSCCode || "",
+      accountNumber: row.creditBankAccountNumber || "",
+      accountName: row.creditBankAccountName || "",
+      name: row.creditName || ""
+    };
 
-    var cleanEmpAcNo = truncate(employee.accountNumber.replace(/\s+/g, ""), 15);
+    var cleanEmpAcNo = truncate(beneficiary.accountNumber.replace(/\s+/g, ""), 15);
     var empSol = firstFive(cleanEmpAcNo);
     var empRemarks = truncate(row.TransactionRemarks || "", 13);
 
@@ -388,7 +336,7 @@ function buildSalaryFile(rows, sep) {
         cleanEmpAcNo,
         "INR",
         "CR",
-        parseFloat(row.Amount || 0).toFixed(2),
+        Math.abs(parseFloat(row.mAmount1 || 0)).toFixed(2),
         empRemarks
       ].join(sep)
     );
@@ -401,9 +349,9 @@ function buildSalaryFile(rows, sep) {
 // Helpers
 // ----------------------------------------------------------------------------
 
-function resolveAccountCategory(cachedAcc) {
-  var accType = cachedAcc.accountType;
-  var name = (cachedAcc.name || "").toLowerCase();
+function resolveAccountCategory(row) {
+  var accType = row.creditAccountType;
+  var name = (row.creditName || "").toLowerCase();
 
   // Standard Focus iAccountType mappings: 36 is Employee, 6 is Vendor
   if (accType === 36 || name.indexOf("employee") !== -1 || name.indexOf("emp") !== -1) {
