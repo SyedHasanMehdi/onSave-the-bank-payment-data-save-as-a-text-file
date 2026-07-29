@@ -6,7 +6,7 @@ import { logger } from './config/logger.js';
 import queryRoutes from './routes/query.routes.js';
 
 const app = express();
-const PORT = Number(process.env.PORT || 7069);
+const PORT = Number(process.env.PORT || 8000);
 
 app.use(cors());
 app.use(express.json());

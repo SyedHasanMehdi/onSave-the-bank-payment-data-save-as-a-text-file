@@ -8,7 +8,7 @@ This module keeps the existing flow below. The browser sends the SQL query to th
 
 ```text
 Focus external module (`download.js`)
-  -> POST http://localhost:7069/api/query
+  -> POST http://localhost:8000/api/query
   -> route (`src/routes/query.routes.js`)
   -> controller (`src/controllers/query.controller.js`)
   -> repository (`src/repositories/query.repository.js`)
@@ -22,7 +22,7 @@ Focus external module (`download.js`)
 `download.js` reads the voucher number, builds the Bank Payment SQL query, and posts it to the API.
 
 ```js
-var response = await fetch("http://localhost:7069/api/query", {
+var response = await fetch("http://localhost:8000/api/query", {
   method: "POST",
   headers: { "Content-Type": "application/json" },
   body: JSON.stringify({ Query: query, CompanyCode: CompanyCode }),
@@ -39,7 +39,7 @@ where iVoucherType = 4865
 
 ## 2. Server creates the API route
 
-`src/server.js` starts Express on port `7069` and registers the query route.
+`src/server.js` starts Express on port `8000` and registers the query route.
 
 ```js
 app.use('/api/query', queryRoutes);
@@ -48,7 +48,7 @@ app.use('/api/query', queryRoutes);
 The route URL is therefore:
 
 ```text
-POST http://localhost:7069/api/query
+POST http://localhost:8000/api/query
 ```
 
 ## 3. Route sends the request to the controller
@@ -157,7 +157,7 @@ server: process.env.DB_SERVER || db.Data_Source,
 DB_SERVER=DESKTOP-syedmehdi\SYEDMEHD
 ```
 
-This fixed the previous issue where the service on port `7069` was using another database target. Verification after the fix showed:
+This fixed the previous issue where the service on port `8000` was using another database target. Verification after the fix showed:
 
 ```text
 Server:   DESKTOP-syedmehdi\SYEDMEHD

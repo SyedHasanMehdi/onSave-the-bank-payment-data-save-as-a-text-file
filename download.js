@@ -92,7 +92,7 @@ join muCore_Account_Details details on details.iMasterId=dr.iBookNo
 join muCore_Account_Details details1 on details1.iMasterId=dr.iCode
 where iVoucherType=4865 and sVoucherNo='${docNo}'`;
 
-    var response = await fetch("http://localhost:7069/api/query", {
+    var response = await fetch("http://localhost:8000/api/query", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ Query: query, CompanyCode: CompanyCode }),
