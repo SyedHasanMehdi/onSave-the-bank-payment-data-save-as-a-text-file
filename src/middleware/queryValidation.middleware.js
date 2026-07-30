@@ -1,6 +1,6 @@
 export function validateQuery(req, res, next) {
-  if (!req.body?.Query) {
-    return res.status(400).json({ result: -1, message: 'Query is required.' });
+  if (!req.body?.DocumentNumber) {
+    return res.status(400).json({ result: -1, message: 'DocumentNumber is required.' });
   }
 
   next();
