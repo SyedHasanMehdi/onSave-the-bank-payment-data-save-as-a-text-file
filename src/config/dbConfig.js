@@ -44,6 +44,17 @@ export async function getPool(companyCode) {
   return pool;
 }
 
+export async function closePool(pool, companyCode) {
+  if (!pool) return;
+
+  const code = companyCode || process.env.DEFAULT_COMPANY_CODE || '020';
+  const key = `Focus8${code}`;
+
+  if (pool.connected) await pool.close();
+  if (pools.get(key) === pool) pools.delete(key);
+  logger.info(`[DB] Pool closed â†’ ${key}`);
+}
+
 export async function closeAllPools() {
   for (const [name, pool] of pools.entries()) {
     if (pool.connected) await pool.close();

@@ -13,14 +13,22 @@ const logStream = new Writable({
   },
 });
 
+const loggerFormat = format.combine(
+  format.timestamp({ format: 'YYYY-MM-DD HH:mm:ss' }),
+  format.printf(({ timestamp, level, message }) => `${timestamp} [${level.toUpperCase()}] ${message}`)
+);
+
 export const logger = createLogger({
   level: 'info',
-  format: format.combine(
-    format.timestamp({ format: 'YYYY-MM-DD HH:mm:ss' }),
-    format.printf(({ timestamp, level, message }) => `${timestamp} [${level.toUpperCase()}] ${message}`)
-  ),
+  format: loggerFormat,
   transports: [
     new transports.Console(),
     new transports.Stream({ stream: logStream }),
   ],
+});
+
+export const fileLogger = createLogger({
+  level: 'info',
+  format: loggerFormat,
+  transports: [new transports.Stream({ stream: logStream })],
 });
